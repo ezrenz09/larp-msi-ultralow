@@ -25,7 +25,7 @@ param(
     [switch]$StorageStats,
     [switch]$DeviceRemovalDiagnostics,
     [ValidateSet(32, 64)][int]$TextureHeapMiB = 64,
-    [ValidateSet('dlss', 'fsr', 'off')][string]$RecoveryUpscaler = 'dlss',
+    [ValidateSet('dlss', 'fsr')][string]$RecoveryUpscaler = 'dlss',
     [ValidateSet('all', 'on-demand')][string]$PipelinePrewarm = 'all'
 )
 $ErrorActionPreference = 'Stop'

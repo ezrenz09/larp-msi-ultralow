@@ -173,9 +173,12 @@ That enables Direct3D breadcrumbs and page-fault data and can change performance
 
 For a cold start with a different upscaler, use `-RecoveryUpscaler fsr` with
 the same requested render scale. Setup's `-IncludeFsr` option copies only the
-existing signed AMD loader and upscaler into the isolated runtime. The
-`off` option instead selects the title's own upscale path, with the
-`scaling_mode` from the profile rather than DLSS/FSR's scale.
+existing signed AMD loader and upscaler into the isolated runtime. Recovery
+allows only DLSS and the external FSR runtime. The title's built-in FSR4
+reported that it required 1920×1080 output with its fixed Quality shader
+tables and rejected Recovery's 1280×720. That test ended at world entry
+with `0xC0000094` (integer divide-by-zero) in the title. The launcher now
+rejects `-RecoveryUpscaler off` before starting the game.
 
 On the RTX 3050 Laptop, the first Recovery launch reused the existing cache
 and reached the menu with no pipeline backlog in about 95 seconds. It also
