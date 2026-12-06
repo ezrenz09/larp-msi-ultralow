@@ -709,20 +709,18 @@ fn pooled(n: usize) -> Vec<u8> {
     v
 }
 
-/// Returns a snapshot buffer to the pool: at most 8 kept, the largest, and
-/// of those the largest one and the next ones up to `KEPT` bytes in all.
+/// Returns a completed snapshot to the reuse cache. Default: eight entries,
+/// up to 512 MiB with the original largest-buffer exception. Low: four
+/// entries within a strict 256 MiB, so a common 174 MiB snapshot still fits.
 fn give_back(v: Vec<u8>) {
-    const KEPT: usize = 512 << 20;
     let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     pool.push(v);
-    pool.sort_by_key(|v| std::cmp::Reverse(v.capacity()));
-    pool.truncate(8);
-    let (mut seen, mut total) = (0, 0usize);
-    pool.retain(|v| {
-        seen += 1;
-        total = total.saturating_add(v.capacity());
-        seen == 1 || total <= KEPT
-    });
+    crate::memory_policy::current().trim_snapshots(&mut pool);
+}
+
+/// Completed snapshots retained for reuse, separate from active snapshots.
+pub(crate) fn snapshot_cache_bytes() -> usize {
+    POOL.lock().unwrap_or_else(|e| e.into_inner()).iter().map(Vec::capacity).sum()
 }
 
 const NOT_WATCHED: u8 = 2;

@@ -29,3 +29,7 @@
 !/docs/laptop/results/osv-audit.json
 !/docs/laptop/results/dependency-archives.json
 !/docs/laptop/results/source-inventory.json
+!/docs/laptop/results/memory-heaps-default.json
+!/docs/laptop/results/memory-heaps-low.json
+!/docs/laptop/results/memory-loading-failure.json
+!/docs/laptop/results/memory-verification.json

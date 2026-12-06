@@ -380,7 +380,7 @@ static OVER: AtomicBool = AtomicBool::new(false);
 /// Once a second (the frame line's): writes the account's line every
 /// [`EVERY`], and at once when the card's use first passes its budget.
 pub(crate) fn second() {
-    if !tracing::enabled!(tracing::Level::DEBUG) { return; }
+    if !memory_stats() && !tracing::enabled!(tracing::Level::DEBUG) { return; }
     let start = *START.get_or_init(Instant::now);
     let now = start.elapsed().as_millis() as u64;
     let groups = crate::host::host().and_then(|h| h.video_memory_groups());
@@ -392,6 +392,13 @@ pub(crate) fn second() {
     }
     WRITTEN.store(now, Ordering::Relaxed);
     line(groups, passed);
+}
+
+// Opt-in pool totals in release builds without enabling per-object diagnostics.
+fn memory_stats() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("LARP_MEMORY_STATS").as_deref() == Ok("1"));
+    *ENABLED
 }
 
 /// The account's line. The kept mip textures' bytes in it are read under
@@ -430,7 +437,7 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool) {
             )
         },
     );
-    tracing::debug!(
+    let message = format!(
         "the layer's memory on the host device, MB{}: on the card {}: {}; free in the layer's heaps there {} (of it in the \
          streamed textures' heaps {}); in the PC's memory {}: {}; free in the layer's heaps there {}; {}{}{}{}",
         if passed { ", as the card's use passes its budget" } else { "" },
@@ -467,4 +474,13 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool) {
         },
         crate::cardmem::line(&a, kept)
     );
+    if memory_stats() {
+        tracing::info!(
+            "{message}; memory profile {}; completed CPU snapshots cached {} MB",
+            if crate::memory_policy::current().low { "low" } else { "default" },
+            crate::shadow::snapshot_cache_bytes() >> 20
+        );
+    } else {
+        tracing::debug!("{message}");
+    }
 }

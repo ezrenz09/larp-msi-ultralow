@@ -676,16 +676,12 @@ pub(crate) fn ram_idle_ms(avail_phys: Option<u64>) -> u64 {
     const NORMAL_MS: u64 = 10_000;
     const MODERATE_MS: u64 = 5_000;
     const HIGH_MS: u64 = 2_000;
-    let Some(avail) = avail_phys else {
-        return NORMAL_MS;
+    let original = match avail_phys {
+        Some(avail) if avail < 2 * GIB => HIGH_MS,
+        Some(avail) if avail < 4 * GIB => MODERATE_MS,
+        _ => NORMAL_MS,
     };
-    if avail < 2 * GIB {
-        HIGH_MS
-    } else if avail < 4 * GIB {
-        MODERATE_MS
-    } else {
-        NORMAL_MS
-    }
+    crate::memory_policy::current().idle_ms(original)
 }
 
 /// How many references are held on a host object (its COM count): ours

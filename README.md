@@ -8,8 +8,9 @@ A source build and experimental Ultra Low profile for the **MSI Thin 15 B12UC**,
 
 - An opt-in `LARP_GPU_PREFERENCE=high-performance` device selector. On the tested laptop, the default device was Intel UHD; the new option selected NVIDIA. Unset/default retains the original selection behavior.
 - A Series S profile targeting 720p output, DLSS Performance, a 30 FPS cap, lower texture detail and no frame generation.
-- Lower supported worker counts and streaming/staging budgets, with a launcher that keeps its runtime, cache, settings and measurements in a separate folder.
+- Lower supported worker counts, staging budgets and texture detail, with a launcher that keeps its runtime, cache, settings and measurements in a separate folder. The title's native streaming pool is preserved by default after a smaller pool failed a gameplay-loading test.
 - A separately labeled experimental overlay for settings marked **Untested** by upstream.
+- An opt-in **[low-memory mode](docs/laptop/MEMORY.md)**: smaller reusable heaps, a bounded completed-snapshot cache and earlier release of unused copies, with separate RAM/VRAM measurements.
 
 See the **[laptop build, settings and measurement guide](docs/laptop/README.md)** for setup, results, security review scope and rollback. No executable downloads are provided here.
 

@@ -1,6 +1,6 @@
 # MSI Thin 15 Ultra Low profile
 
-This experiment targets a real 30 FPS on the tested laptop. Device selection and supported settings were verified; **stable gameplay at 30 FPS, a performance improvement and lower measured RAM consumption were not established**. Read the measurement limits before treating this profile as a recommended configuration.
+This experiment targets a real 30 FPS on the tested laptop. Device selection and supported settings were verified; **stable gameplay at 30 FPS, a performance improvement and lower measured RAM consumption were not established**. Read the measurement limits before treating this profile as a recommended configuration. The subsequent [low-memory iteration](MEMORY.md) addresses user-reported 6-7 FPS and a 15-20 FPS target with additional opt-in source changes; the startup results below describe the initial iteration.
 
 ## Tested hardware
 
@@ -61,15 +61,15 @@ The runtime must be outside the source checkout and separate from the original i
 | Reflex | On |
 | Preload / subrender / DirectStorage workers | 4 / 5 / 4 |
 | DirectStorage staging | 32 MiB |
-| Stream / soft card budget | 1024 / 3072 MiB |
+| Stream / soft card budget | Native Series S pool / 3072 MiB; explicit stream overrides are experimental |
 
 The source derives a DLSS Performance render request of approximately **640 x 368**, aligned to a 16-pixel grid. The title's scaling fallback is not an additional multiplier on that DLSS size. Lower output/render resolution trades detail for less pixel work; texture reduction trades texture quality for lower demand. Budgets are requests and soft limits, not hard caps on VRAM allocations. Required heaps, render targets and title resources still consume memory.
 
-The launcher reduces preload workers from this machine's default 9 to 4, storage workers from 12 to 4 and stream budget from the profile's 3977 MiB to 1024 MiB. Fewer workers may reduce contention but may also increase load/compile time. The original five subrender workers remain. These choices have not demonstrated reduced peak RAM in the captured tests.
+The launcher reduces preload workers from this machine's default 9 to 4 and storage workers from 12 to 4. The initial startup trials used a 1024 MiB streaming pool, but a later gameplay-loading test filled it and hit a title breakpoint. The current launcher preserves the native 3977 MiB Series S pool by default; a 2048 MiB override is a separate experiment. Fewer workers may reduce contention but may also increase load/compile time. The original five subrender workers remain. These choices have not demonstrated reduced peak gameplay RAM in the captured tests.
 
 `ultra-low.ini` uses 11 choices from the upstream Picture settings page. `experimental-low.ini` adds more than 40 choices from the upstream **Untested** page. The experimental overlay is optional and has not been validated in gameplay. The two schema tests check recognized keys, values and classification; schema acceptance does not prove the title uses every setting correctly.
 
-The Rust change is confined to `crates/larp-gpu/src/host.rs` and its new `host_adapter.rs` helper. `high-performance` enumerates adapters in DXGI performance order, skips software adapters and tries D3D12 feature level 12 hardware. It logs the selected adapter and dedicated memory. Unset/`default` retains original device creation. On other systems performance order does not guarantee an NVIDIA adapter.
+The initial adapter change uses `crates/larp-gpu/src/host.rs` and its new `host_adapter.rs` helper. `high-performance` enumerates adapters in DXGI performance order, skips software adapters and tries D3D12 feature level 12 hardware. It logs the selected adapter and dedicated memory. Unset/`default` retains original device creation. On other systems performance order does not guarantee an NVIDIA adapter. The later opt-in memory policy also changes heap granularity, completed snapshot caching and unused-copy retention; see [MEMORY.md](MEMORY.md) for its scope and rollback.
 
 No universal ray-tracing disable is implemented. The old external launcher's `--no-rt` argument is unsupported by this executable, so this launcher does not use it. It keeps the normal pipeline wait policy, since alternative budgeted waits can drop draws.
 

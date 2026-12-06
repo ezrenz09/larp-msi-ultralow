@@ -27,6 +27,7 @@ mod byteviews;
 mod pix;
 mod made;
 mod heaps;
+mod memory_policy;
 mod sparse;
 pub mod cardmem;
 mod hostmem;

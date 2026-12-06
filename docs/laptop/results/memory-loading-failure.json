@@ -1,0 +1,14 @@
+{
+    "Scenario":  "Loading a saved game",
+    "BuildSHA256":  "9B56BF38D3D0B9458D431BDC05F279056CC3283A86C8A7BC4C4BC65BBCC60733",
+    "Exception":  "0x80000003",
+    "TitleOffset":  "0x2279daa",
+    "TileHeapUsedMiB":  1023,
+    "TileHeapTotalMiB":  1024,
+    "LastReportedDedicatedMiB":  1241,
+    "PipelinePrewarm":  "on-demand",
+    "MemoryProfile":  "low",
+    "GameplayReached":  false,
+    "Assessment":  "Consistent with title streaming-pool exhaustion; retest 2048 MiB before claiming cause",
+    "StableGameplayVerified":  false
+}

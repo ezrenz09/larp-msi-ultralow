@@ -56,7 +56,7 @@ New-Item -ItemType Directory -Path $shaderDest -Force | Out-Null
 foreach ($item in Get-ChildItem -LiteralPath $shaders) {
     Copy-Item -LiteralPath $item.FullName -Destination $shaderDest -Recurse -Force
 }
-foreach ($preset in 'Baseline', 'UltraLow', 'Experimental') {
+foreach ($preset in 'Baseline', 'UltraLow', 'Experimental', 'MemoryLow') {
     $data = Join-Path $RuntimeRoot "data-$preset\7952987A"
     $firstSetup = !(Test-Path -LiteralPath $data)
     New-Item -ItemType Directory -Path $data -Force | Out-Null
@@ -73,7 +73,9 @@ foreach ($preset in 'Baseline', 'UltraLow', 'Experimental') {
 }
 # A launcher for this exact source checkout; no policy bypass and no downloads.
 $launcher = Join-Path $PSScriptRoot 'Run-Laptop.ps1'
-$cmdText = "@echo off`r`npowershell.exe -NoProfile -File `"$launcher`" -Preset UltraLow -RuntimeRoot `"$RuntimeRoot`"`r`npause`r`n"
-[IO.File]::WriteAllText((Join-Path $RuntimeRoot 'Play-UltraLow.cmd'), $cmdText)
+foreach ($preset in 'UltraLow', 'MemoryLow') {
+    $cmdText = "@echo off`r`npowershell.exe -NoProfile -File `"$launcher`" -Preset $preset -RuntimeRoot `"$RuntimeRoot`"`r`npause`r`n"
+    [IO.File]::WriteAllText((Join-Path $RuntimeRoot "Play-$preset.cmd"), $cmdText)
+}
 Write-Host "Separate build ready: $RuntimeRoot"
 Get-FileHash -LiteralPath (Join-Path $bin 'larp.exe') -Algorithm SHA256

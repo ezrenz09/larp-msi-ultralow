@@ -9,18 +9,23 @@ process to keep launch-specific environment values out of your working shell.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Baseline', 'UltraLow', 'Experimental')]
+    [ValidateSet('Baseline', 'UltraLow', 'Experimental', 'MemoryLow')]
     [string]$Preset = 'UltraLow',
     [ValidateSet('Optimized', 'OriginalSource')]
     [string]$Build = 'Optimized',
     [string]$RuntimeRoot = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '..\larp-msi-ultralow'),
     [string]$GameExe = $env:LARP_GAME_EXE,
     [ValidateRange(0, 86400)][int]$DurationSeconds = 0,
-    [ValidateRange(128, 3977)][int]$StreamBudgetMB = 1024,
+    # Zero retains the title's Series S pool size. A too-small hard pool
+    # can assert while loading even with free VRAM; overrides are experiments.
+    [ValidateRange(0, 3977)][int]$StreamBudgetMB = 0,
     [ValidateRange(256, 4096)][int]$CardBudgetMB = 3072,
-    [switch]$AllowConcurrent
+    [switch]$AllowConcurrent,
+    [switch]$MemoryStats,
+    [ValidateSet('all', 'on-demand')][string]$PipelinePrewarm = 'all'
 )
 $ErrorActionPreference = 'Stop'
+if ($StreamBudgetMB -gt 0 -and $StreamBudgetMB -lt 128) { throw 'StreamBudgetMB must be 0 (title default) or at least 128.' }
 $RuntimeRoot = [IO.Path]::GetFullPath($RuntimeRoot)
 $bin = Join-Path $RuntimeRoot $(if ($Build -eq 'OriginalSource') { 'bin-original-source' } else { 'bin' })
 $exe = Join-Path $bin 'larp.exe'
@@ -29,12 +34,22 @@ if (!$GameExe) {
     $gamePathFile = Join-Path $RuntimeRoot 'game-exe.txt'
     if (Test-Path -LiteralPath $gamePathFile -PathType Leaf) {
         $GameExe = (Get-Content -LiteralPath $gamePathFile -Raw).Trim()
+    } else {
+        $existingConfig = Join-Path $env:LOCALAPPDATA 'CNF-Larp\game-dir.txt'
+        if (Test-Path -LiteralPath $existingConfig -PathType Leaf) {
+            $GameExe = Join-Path ((Get-Content -LiteralPath $existingConfig -Raw).Trim()) 'game_scarlett_master.exe'
+        }
     }
 }
 if (!$GameExe) { throw 'Supply -GameExe, set LARP_GAME_EXE, or configure it with Build-Laptop.ps1 -GameExe.' }
 if (!(Test-Path -LiteralPath $GameExe -PathType Leaf)) { throw "Game executable missing: $GameExe" }
 if ($GameExe.Contains('"') -or $RuntimeRoot.Contains('"')) { throw 'Paths cannot contain quote characters' }
-$otherProcesses = @(Get-Process larp -ErrorAction SilentlyContinue | Select-Object Id,Path,MainWindowTitle)
+$otherProcesses = @(Get-Process larp -ErrorAction SilentlyContinue | Select-Object Id,Path,MainWindowTitle,Handles)
+# Some exited processes remain as zero-handle entries while an external
+# observer retains their process object. Keep them in the evidence but do not
+# treat them as active games; a titled/path-visible process always counts.
+$inactiveEntries = @($otherProcesses | Where-Object { $_.Handles -eq 0 -and !$_.Path -and !$_.MainWindowTitle })
+$otherProcesses = @($otherProcesses | Where-Object { $_.Handles -ne 0 -or $_.Path -or $_.MainWindowTitle })
 if ($otherProcesses.Count -and !$AllowConcurrent -and $DurationSeconds -gt 0) { throw 'Other larp processes exist. Close them yourself, or use -AllowConcurrent for a smoke test with contention recorded.' }
 $sameRuntime = @($otherProcesses | Where-Object { $_.Path -and $_.Path.StartsWith($RuntimeRoot + '\', [StringComparison]::OrdinalIgnoreCase) })
 if ($sameRuntime.Count) { throw 'A build in this isolated runtime is already running; close it before sharing this cache/data.' }
@@ -63,7 +78,10 @@ try {
     if (!(Test-Path -LiteralPath $settings)) {
         if ($Preset -eq 'Baseline') { throw 'Setup must seed Baseline settings from the existing installation.' }
         $text = Get-Content (Join-Path $PSScriptRoot 'ultra-low.ini') -Raw
-        if ($Preset -eq 'Experimental') { $text += "`n" + (Get-Content (Join-Path $PSScriptRoot 'experimental-low.ini') -Raw) }
+        if ($Preset -in 'Experimental', 'MemoryLow') { $text += "`n" + (Get-Content (Join-Path $PSScriptRoot 'experimental-low.ini') -Raw) }
+        if ($Preset -eq 'MemoryLow') {
+            $text = $text.Replace('upscaler_mode = performance', 'upscaler_mode = ultra performance')
+        }
         [IO.File]::WriteAllText($settings, $text)
     }
     $env:LARP_CACHE_DIR = $cache
@@ -76,6 +94,14 @@ try {
     $env:LARP_DISPLAY_MODE = 'windowed'
     $env:LARP_GPU_PREFERENCE = 'high-performance'
     $env:LARP_LOG = 'info'
+    $env:LARP_PIPELINE_PREWARM = $PipelinePrewarm
+    if ($MemoryStats -or $Preset -eq 'MemoryLow') { $env:LARP_MEMORY_STATS = '1' }
+    if ($Preset -eq 'MemoryLow') {
+        $env:LARP_MEMORY_PROFILE = 'low'
+        $env:LARP_ALIAS_SHARE = '1'
+        # Set before title startup, including when settings were edited in F10.
+        $env:LARP_RESOLUTION = '1280x720'
+    }
     $launchArgs = @('run', ('"' + $GameExe + '"'), '--execute', '--console', 'series-s')
     if ($Preset -eq 'Baseline') {
         # Reproduce the existing launcher's override, not the saved 30 cap.
@@ -87,7 +113,8 @@ try {
         $env:LARP_SUBRENDER_WORKERS = '5'
         $env:LARP_DSTORAGE_WORKERS = '4'
         $env:LARP_DSTORAGE_STAGING_MB = '32'
-        $launchArgs += @('--stream-budget', [string]$StreamBudgetMB, '--card-budget', [string]$CardBudgetMB)
+        $launchArgs += @('--card-budget', [string]$CardBudgetMB)
+        if ($StreamBudgetMB -gt 0) { $launchArgs += @('--stream-budget', [string]$StreamBudgetMB) }
     }
     # Keep the default pipeline wait policy: budgeted waits may drop draws.
     # No --no-rt: this executable has no such option.
@@ -102,6 +129,7 @@ try {
         SettingsSHA256 = (Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
         DurationLimitSeconds = $DurationSeconds; Scenario = 'startup-unclassified'
         ConcurrentLarpProcesses = $otherProcesses; Uncontended = ($otherProcesses.Count -eq 0)
+        ZeroHandleUntitledEntries = $inactiveEntries
     }
     $meta | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $logs 'run.json') -Encoding UTF8
     Copy-Item -LiteralPath $settings -Destination (Join-Path $logs 'settings.ini')
@@ -138,6 +166,20 @@ try {
             }
             $gpu = & $gpuTool.Source '--query-gpu=timestamp,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr,clocks.mem' '--format=csv,noheader,nounits' 2>$null
             if ($LASTEXITCODE -eq 0) { $gpu | Add-Content $gpuCsv }
+        }
+        # Windows GPU memory counters are per process and adapter. They are
+        # separate from process private bytes and must not be added to them.
+        if (!$lastMemorySample -or $elapsed - $lastMemorySample -ge 10) {
+            $lastMemorySample = $elapsed
+            $counter = Get-Counter -Counter '\GPU Process Memory(*)\Dedicated Usage', '\GPU Process Memory(*)\Shared Usage', '\Memory\Page Reads/sec', '\Memory\Available MBytes' -MaxSamples 1 -ErrorAction SilentlyContinue
+            if ($counter) {
+                foreach ($sample in $counter.CounterSamples) {
+                    if ($sample.InstanceName -match ('^pid_' + $p.Id + '_') -or $sample.Path -match '\\memory\\') {
+                        [pscustomobject]@{Seconds=[math]::Round($elapsed,3);Counter=$sample.Path;Value=$sample.CookedValue} |
+                            Export-Csv (Join-Path $logs 'memory-counters.csv') -NoTypeInformation -Append
+                    }
+                }
+            }
         }
         $previousCpu = $cpu
         $previousTime = $elapsed

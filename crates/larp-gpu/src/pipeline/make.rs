@@ -843,6 +843,11 @@ pub(crate) fn shared(p: Pending) -> Arc<Pending> {
 /// Hands `p` to the workers unless it is queued or made, or one of its
 /// shaders is skipped (`LARP_SKIP_PIPELINES`).
 fn queue(p: &Arc<Pending>) {
+    // Explicit memory-saving alternative: actual first uses still call
+    // start(REQUESTED) and wait through ready(), without dropping work.
+    if !crate::memory_policy::prewarm_all() {
+        return;
+    }
     // One made and released already has its blob: its first draw makes it.
     if p.warmed.load(Ordering::Relaxed) {
         return;
@@ -875,6 +880,12 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
 /// with fading draws but never use the mask. A first request for a new
 /// variant is handled by [`ready`], including its usual cache lookup.
 fn listed() {
+    if !crate::memory_policy::prewarm_all() {
+        LISTED_QUEUED.store(true, Ordering::Relaxed);
+        tracing::info!("pipelines: on-demand mode; unused creations are not prewarmed, first uses can stutter; draws and dispatches retain their normal waits");
+        progress();
+        return;
+    }
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
         let began = Instant::now();

@@ -1,0 +1,1 @@
+{"Profile":"low","Scenario":"24 real placed buffers of 24 MiB, release and reuse","PeakAllocatedCardHeapMiB":192,"PeakAllocatedSystemHeapMiB":576,"RetainedCardHeapMiB":64,"RetainedSystemHeapMiB":192,"ElapsedMs":151.886,"LifetimeAndReuseAssertionsPassed":true,"GameplayBenchmark":false}
