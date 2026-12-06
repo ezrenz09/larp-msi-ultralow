@@ -1,0 +1,6 @@
+{
+    "Scope":  "Whole NVIDIA GPU, includes existing user game and desktop; not isolated process VRAM",
+    "PeakSystemGPUUsedMiB":  2567,
+    "PeakSystemUtilizationPercent":  88,
+    "PeakTemperatureC":  58
+}

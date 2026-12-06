@@ -1,3 +1,31 @@
 /target
 **/*.rs.bk
 
+# Keep runtime products, personal data and unsanitized diagnostics local.
+*.exe
+*.dll
+*.pdb
+*.dmp
+*.log
+*.zip
+*.rpf
+/.env
+/.env.*
+/runtime/
+/cache/
+/logs/
+/data/
+/data-*/
+/saves/
+/game-dir.txt
+/game-exe.txt
+/docs/laptop/results/*
+!/docs/laptop/results/adapter-smoke.json
+!/docs/laptop/results/baseline-startup-summary.json
+!/docs/laptop/results/ultra-low-startup-summary.json
+!/docs/laptop/results/ultra-low-late-startup-summary.json
+!/docs/laptop/results/experimental-startup-summary.json
+!/docs/laptop/results/ultra-low-system-gpu-summary.json
+!/docs/laptop/results/osv-audit.json
+!/docs/laptop/results/dependency-archives.json
+!/docs/laptop/results/source-inventory.json

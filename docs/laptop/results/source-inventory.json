@@ -1,0 +1,62 @@
+[
+    {
+        "Area":  "apps/larp",
+        "Files":  21,
+        "Bytes":  563397
+    },
+    {
+        "Area":  "crates/larp-core",
+        "Files":  8,
+        "Bytes":  37309
+    },
+    {
+        "Area":  "crates/larp-formats",
+        "Files":  8,
+        "Bytes":  295346
+    },
+    {
+        "Area":  "crates/larp-game",
+        "Files":  13,
+        "Bytes":  388464
+    },
+    {
+        "Area":  "crates/larp-gpu",
+        "Files":  130,
+        "Bytes":  5445267
+    },
+    {
+        "Area":  "crates/larp-hle",
+        "Files":  55,
+        "Bytes":  1148201
+    },
+    {
+        "Area":  "crates/larp-loader",
+        "Files":  18,
+        "Bytes":  219681
+    },
+    {
+        "Area":  "crates/larp-pe",
+        "Files":  5,
+        "Bytes":  20549
+    },
+    {
+        "Area":  "crates/larp-pipeline",
+        "Files":  3,
+        "Bytes":  4289
+    },
+    {
+        "Area":  "crates/larp-shader",
+        "Files":  57,
+        "Bytes":  1966875
+    },
+    {
+        "Area":  "crates/larp-tracy",
+        "Files":  2,
+        "Bytes":  17493
+    },
+    {
+        "Area":  "shaders/replace",
+        "Files":  157,
+        "Bytes":  45563876
+    }
+]

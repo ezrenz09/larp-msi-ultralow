@@ -1,0 +1,9 @@
+{
+    "CheckedUtc":  "2026-12-06T05:30:55.2857071Z",
+    "Default":  "adapter=Intel(R) UHD Graphics vendor=0x8086 dedicated_vram_mib=128",
+    "HighPerformance":  "adapter=NVIDIA GeForce RTX 3050 Laptop GPU vendor=0x10de dedicated_vram_mib=3962",
+    "InvalidPreferenceExitCode":  1,
+    "NvidiaAssertionPassed":  true,
+    "PhysicalVRAMMiB":  4096,
+    "DXGIDedicatedUsableMiB":  3962
+}
