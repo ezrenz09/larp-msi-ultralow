@@ -1,12 +1,18 @@
 [CmdletBinding()]
 param(
-    [string]$RuntimeRoot = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '..\larp-msi-ultralow'),
+    [string]$RuntimeRoot,
     [string]$ExistingSdkRoot = (Join-Path $env:LOCALAPPDATA 'CNF-Larp'),
     [string]$GameExe = $env:LARP_GAME_EXE,
+    [switch]$IncludeFsr,
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility')
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security')
+}
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $repo '..\larp-msi-ultralow' }
 $RuntimeRoot = [IO.Path]::GetFullPath($RuntimeRoot).TrimEnd('\')
 $ExistingSdkRoot = [IO.Path]::GetFullPath($ExistingSdkRoot).TrimEnd('\')
 if ($RuntimeRoot -eq $ExistingSdkRoot -or $RuntimeRoot.Length -lt 4 -or
@@ -50,13 +56,28 @@ foreach ($relative in 'D3D12\D3D12Core.dll', 'D3D12\d3d12SDKLayers.dll', 'dlss\n
     New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
     Copy-Item -LiteralPath $from -Destination $dest -Force
 }
+if ($IncludeFsr) {
+    $fsrFiles = @('amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll')
+    $fsrSource = Join-Path $ExistingSdkRoot 'bin\fsr'
+    foreach ($name in $fsrFiles) {
+        $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $fsrSource $name)
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Advanced Micro Devices') {
+            throw "Existing FSR file did not pass AMD signature checks: $name"
+        }
+    }
+    $fsrDest = Join-Path $bin 'fsr'
+    New-Item -ItemType Directory -Path $fsrDest -Force | Out-Null
+    foreach ($name in $fsrFiles) {
+        Copy-Item -LiteralPath (Join-Path $fsrSource $name) -Destination $fsrDest -Force
+    }
+}
 Copy-Item -LiteralPath $exe -Destination (Join-Path $bin 'larp.exe') -Force
 $shaderDest = Join-Path $bin 'shader-replace'
 New-Item -ItemType Directory -Path $shaderDest -Force | Out-Null
 foreach ($item in Get-ChildItem -LiteralPath $shaders) {
     Copy-Item -LiteralPath $item.FullName -Destination $shaderDest -Recurse -Force
 }
-foreach ($preset in 'Baseline', 'UltraLow', 'Experimental', 'MemoryLow') {
+foreach ($preset in 'Baseline', 'UltraLow', 'Experimental', 'MemoryLow', 'Recovery') {
     $data = Join-Path $RuntimeRoot "data-$preset\7952987A"
     $firstSetup = !(Test-Path -LiteralPath $data)
     New-Item -ItemType Directory -Path $data -Force | Out-Null
@@ -73,8 +94,9 @@ foreach ($preset in 'Baseline', 'UltraLow', 'Experimental', 'MemoryLow') {
 }
 # A launcher for this exact source checkout; no policy bypass and no downloads.
 $launcher = Join-Path $PSScriptRoot 'Run-Laptop.ps1'
-foreach ($preset in 'UltraLow', 'MemoryLow') {
-    $cmdText = "@echo off`r`npowershell.exe -NoProfile -File `"$launcher`" -Preset $preset -RuntimeRoot `"$RuntimeRoot`"`r`npause`r`n"
+foreach ($preset in 'UltraLow', 'MemoryLow', 'Recovery') {
+    $extra = if ($preset -eq 'Recovery') { ' -TextureHeapMiB 32 -StorageStats' } else { '' }
+    $cmdText = "@echo off`r`npowershell.exe -NoProfile -File `"$launcher`" -Preset $preset -RuntimeRoot `"$RuntimeRoot`"$extra`r`npause`r`n"
     [IO.File]::WriteAllText((Join-Path $RuntimeRoot "Play-$preset.cmd"), $cmdText)
 }
 Write-Host "Separate build ready: $RuntimeRoot"

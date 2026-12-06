@@ -35,6 +35,7 @@ fn presets_use_supported_choices_and_separate_untested_settings() {
             settings::Page::Untested
         ) > 40
     );
+    assert_eq!(validate(include_str!("recovery-low.ini"), settings::Page::Untested), 5);
 }
 
 #[test]

@@ -149,3 +149,53 @@ will be recorded after the new build is exercised.
 Rollback: launch the previous runtime, or remove `LARP_MEMORY_PROFILE` to
 restore the source's original memory limits. Keep saves made in the separate
 data directory before returning to the original installation.
+
+The **Recovery** preset addresses a later test where a live change to DLSS
+Performance and back grew the shared render-target heap from 432 MiB to 887 MiB
+and then 1307 MiB. The reported frame rate stayed near 6 FPS and the run ended
+with `DXGI_ERROR_DEVICE_REMOVED`. The additional allocations and stale-buffer
+read errors warrant investigation. They do not identify the faulting GPU command
+or explain the colour banding seen before the first reset.
+
+Recovery sets the upscaler and scale at launch, keeps the native Series S stream
+budget, and uses the Series S lighting and shadow settings. It retains five
+experimental geometry/texture streaming overrides, 720p output, DLSS Ultra
+Performance and eight prewarm workers. The generated launcher uses 32 MiB
+blocks for streamed texture heaps to test unused space left inside the previous
+64 MiB blocks. Smaller blocks may create more heaps or put more large textures
+in individual allocations. The source still defaults to 64 MiB. Use
+`-TextureHeapMiB 64` with the same preset and build to isolate this setting.
+
+`-StorageStats` records read throughput, read latency and queue length for the
+game and runtime drives in `storage-counters.csv`, with UTC timestamps. Use
+`-DeviceRemovalDiagnostics` for a separate crash investigation if needed.
+That enables Direct3D breadcrumbs and page-fault data and can change performance.
+
+For a cold start with a different upscaler, use `-RecoveryUpscaler fsr` with
+the same requested render scale. Setup's `-IncludeFsr` option copies only the
+existing signed AMD loader and upscaler into the isolated runtime. The
+`off` option instead selects the title's own upscale path, with the
+`scaling_mode` from the profile rather than DLSS/FSR's scale.
+
+On the RTX 3050 Laptop, the first Recovery launch reused the existing cache
+and reached the menu with no pipeline backlog in about 95 seconds. It also
+entered the rendered opening scenes. At the menu, the streamed texture
+heaps allocated 160 MiB rather than 192 MiB, with 122 MiB of live streamed
+textures reported in both runs. An 84-second interval after entry averaged
+11.56 FPS across 15 log windows, with a 1.9–19.7 FPS range. Those moving
+cutscenes are not matched to the earlier 14.5 FPS gameplay sample. The alias
+pool held at 454 MiB without live settings resets. Two samples in the interval
+reported 262 and 463 MiB free inside the 32 MiB texture heaps. These numbers
+do not isolate the heap-size effect from the changed profile and scene.
+
+The game drive's sampled average read latency peaked at 0.82 ms in that
+interval. Windows had less than 500 MiB available RAM during some early
+world-entry stalls. The observations support investigating memory pressure
+and renderer costs before changing storage or increasing the pagefile.
+
+Switching from DLSS to FSR 3.1.6 in a fresh process kept the same 432×240
+render size, executable, configuration file and cache. FSR averaged 11.36
+FPS across nine windows of its opening sequence, from 1.9 to 18.9 FPS.
+These intervals differ in scene content and startup pressure, so the
+comparison does not rank the upscalers by performance. Colour banding
+was visible in both, with the shader queue empty.

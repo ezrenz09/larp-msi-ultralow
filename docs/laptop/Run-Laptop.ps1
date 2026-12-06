@@ -9,11 +9,11 @@ process to keep launch-specific environment values out of your working shell.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Baseline', 'UltraLow', 'Experimental', 'MemoryLow')]
+    [ValidateSet('Baseline', 'UltraLow', 'Experimental', 'MemoryLow', 'Recovery')]
     [string]$Preset = 'UltraLow',
-    [ValidateSet('Optimized', 'OriginalSource')]
+    [ValidateSet('Optimized', 'OriginalSource', 'TextureTrial')]
     [string]$Build = 'Optimized',
-    [string]$RuntimeRoot = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '..\larp-msi-ultralow'),
+    [string]$RuntimeRoot,
     [string]$GameExe = $env:LARP_GAME_EXE,
     [ValidateRange(0, 86400)][int]$DurationSeconds = 0,
     # Zero retains the title's Series S pool size. A too-small hard pool
@@ -22,12 +22,33 @@ param(
     [ValidateRange(256, 4096)][int]$CardBudgetMB = 3072,
     [switch]$AllowConcurrent,
     [switch]$MemoryStats,
+    [switch]$StorageStats,
+    [switch]$DeviceRemovalDiagnostics,
+    [ValidateSet(32, 64)][int]$TextureHeapMiB = 64,
+    [ValidateSet('dlss', 'fsr', 'off')][string]$RecoveryUpscaler = 'dlss',
     [ValidateSet('all', 'on-demand')][string]$PipelinePrewarm = 'all'
 )
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell launched by PowerShell 7 can inherit incompatible module paths.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility')
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Diagnostics')
+    if ($Preset -eq 'Recovery' -and $RecoveryUpscaler -eq 'fsr') {
+        Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security')
+    }
+}
 if ($StreamBudgetMB -gt 0 -and $StreamBudgetMB -lt 128) { throw 'StreamBudgetMB must be 0 (title default) or at least 128.' }
+if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $PSScriptRoot '..\..\..\larp-msi-ultralow' }
 $RuntimeRoot = [IO.Path]::GetFullPath($RuntimeRoot)
-$bin = Join-Path $RuntimeRoot $(if ($Build -eq 'OriginalSource') { 'bin-original-source' } else { 'bin' })
+$binName = switch ($Build) {
+    'OriginalSource' { 'bin-original-source' }
+    'TextureTrial' { 'bin-texture-trial' }
+    default { 'bin' }
+}
+$bin = Join-Path $RuntimeRoot $binName
+if ($TextureHeapMiB -eq 32 -and $Build -eq 'OriginalSource') {
+    throw 'The original source build supports only 64 MiB texture heaps.'
+}
 $exe = Join-Path $bin 'larp.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Build/setup required: missing $exe" }
 if (!$GameExe) {
@@ -79,8 +100,11 @@ try {
         if ($Preset -eq 'Baseline') { throw 'Setup must seed Baseline settings from the existing installation.' }
         $text = Get-Content (Join-Path $PSScriptRoot 'ultra-low.ini') -Raw
         if ($Preset -in 'Experimental', 'MemoryLow') { $text += "`n" + (Get-Content (Join-Path $PSScriptRoot 'experimental-low.ini') -Raw) }
-        if ($Preset -eq 'MemoryLow') {
+        if ($Preset -in 'MemoryLow', 'Recovery') {
             $text = $text.Replace('upscaler_mode = performance', 'upscaler_mode = ultra performance')
+        }
+        if ($Preset -eq 'Recovery') {
+            $text += "`n" + (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'recovery-low.ini') -Raw)
         }
         [IO.File]::WriteAllText($settings, $text)
     }
@@ -95,12 +119,29 @@ try {
     $env:LARP_GPU_PREFERENCE = 'high-performance'
     $env:LARP_LOG = 'info'
     $env:LARP_PIPELINE_PREWARM = $PipelinePrewarm
-    if ($MemoryStats -or $Preset -eq 'MemoryLow') { $env:LARP_MEMORY_STATS = '1' }
-    if ($Preset -eq 'MemoryLow') {
+    if ($Build -ne 'OriginalSource') { $env:LARP_TEXTURE_HEAP_MIB = [string]$TextureHeapMiB }
+    if ($DeviceRemovalDiagnostics) { $env:LARP_D3D12_DRED = '1' }
+    if ($MemoryStats -or $Preset -in 'MemoryLow', 'Recovery') { $env:LARP_MEMORY_STATS = '1' }
+    if ($Preset -in 'MemoryLow', 'Recovery') {
         $env:LARP_MEMORY_PROFILE = 'low'
         $env:LARP_ALIAS_SHARE = '1'
         # Set before title startup, including when settings were edited in F10.
         $env:LARP_RESOLUTION = '1280x720'
+    }
+    if ($Preset -eq 'Recovery') {
+        # Live upscaler resets grew the alias pool across both mode changes.
+        $env:LARP_UPSCALER = $RecoveryUpscaler
+        $env:LARP_UPSCALER_SCALE = '0.33333333'
+        if ($RecoveryUpscaler -eq 'fsr') {
+            $fsrPath = Join-Path $bin 'fsr'
+            foreach ($dll in 'amd_fidelityfx_loader_dx12.dll', 'amd_fidelityfx_upscaler_dx12.dll') {
+                $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $fsrPath $dll)
+                if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Advanced Micro Devices') {
+                    throw "Recovery FSR requires the existing AMD-signed runtime: $dll"
+                }
+            }
+            $env:LARP_FSR_PATH = $fsrPath
+        }
     }
     $launchArgs = @('run', ('"' + $GameExe + '"'), '--execute', '--console', 'series-s')
     if ($Preset -eq 'Baseline') {
@@ -109,7 +150,7 @@ try {
     } else {
         $env:LARP_FRAME_RATE = '30'
         $env:LARP_FRAME_GENERATION = '0'
-        $env:LARP_PRELOAD_THREADS = '4'
+        $env:LARP_PRELOAD_THREADS = if ($Preset -in 'MemoryLow', 'Recovery') { '8' } else { '4' }
         $env:LARP_SUBRENDER_WORKERS = '5'
         $env:LARP_DSTORAGE_WORKERS = '4'
         $env:LARP_DSTORAGE_STAGING_MB = '32'
@@ -128,6 +169,7 @@ try {
         GameSHA256 = (Get-FileHash -LiteralPath $GameExe -Algorithm SHA256).Hash
         SettingsSHA256 = (Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
         DurationLimitSeconds = $DurationSeconds; Scenario = 'startup-unclassified'
+        StorageStats = [bool]$StorageStats
         ConcurrentLarpProcesses = $otherProcesses; Uncontended = ($otherProcesses.Count -eq 0)
         ZeroHandleUntitledEntries = $inactiveEntries
     }
@@ -142,6 +184,17 @@ try {
     $previousTime = 0.0
     $stoppedAtLimit = $false
     $gpuTool = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    $diskPaths = @()
+    if ($StorageStats) {
+        $drives = @([IO.Path]::GetPathRoot($GameExe), [IO.Path]::GetPathRoot($RuntimeRoot)) |
+            Where-Object { $_ -match '^[A-Za-z]:\\$' } | Sort-Object -Unique
+        foreach ($drive in $drives) {
+            $instance = $drive.TrimEnd('\')
+            foreach ($counterName in 'Disk Read Bytes/sec', 'Avg. Disk sec/Read', 'Avg. Disk Queue Length') {
+                $diskPaths += "\LogicalDisk($instance)\$counterName"
+            }
+        }
+    }
     while (!$p.HasExited) {
         $p.Refresh()
         if ($p.HasExited) { break }
@@ -154,6 +207,7 @@ try {
         $cpu = $p.TotalProcessorTime.TotalSeconds
         $row = [ordered]@{
             Seconds = [math]::Round($elapsed, 3)
+            Utc = [DateTime]::UtcNow.ToString('o')
             WorkingSetMiB = [math]::Round($p.WorkingSet64 / 1MB, 1)
             PrivateMiB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
             CpuCoresUsed = if ($elapsed -gt $previousTime) { [math]::Round(($cpu - $previousCpu) / ($elapsed - $previousTime), 3) } else { 0 }
@@ -178,6 +232,19 @@ try {
                         [pscustomobject]@{Seconds=[math]::Round($elapsed,3);Counter=$sample.Path;Value=$sample.CookedValue} |
                             Export-Csv (Join-Path $logs 'memory-counters.csv') -NoTypeInformation -Append
                     }
+                }
+            }
+            if ($diskPaths.Count) {
+                $disk = Get-Counter -Counter $diskPaths -MaxSamples 1 -ErrorAction SilentlyContinue
+                if ($disk) {
+                    $disk.CounterSamples | ForEach-Object {
+                        [pscustomobject]@{
+                            Utc = $_.Timestamp.ToUniversalTime().ToString('o')
+                            Drive = $_.InstanceName
+                            Counter = $_.Path.Split('\')[-1]
+                            Value = $_.CookedValue
+                        }
+                    } | Export-Csv (Join-Path $logs 'storage-counters.csv') -NoTypeInformation -Append
                 }
             }
         }
