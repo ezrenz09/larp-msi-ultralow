@@ -180,6 +180,15 @@ tables and rejected Recovery's 1280×720. That test ended at world entry
 with `0xC0000094` (integer divide-by-zero) in the title. The launcher now
 rejects `-RecoveryUpscaler off` before starting the game.
 
+A separate 1920×1080 test at two-thirds render scale avoided that
+configuration error and reached world rendering. The built-in FSR4 path
+reported 29 failures to deserialize console pipeline states, with
+`0x80004001` and a fallback. The world image remained black and 16 log
+windows reported 20 dropped draws per frame with zero pipelines pending.
+The diagnostic was stopped. Its reported FPS does not represent playable
+output, and it cannot establish whether the built-in path would show the
+colour banding.
+
 On the RTX 3050 Laptop, the first Recovery launch reused the existing cache
 and reached the menu with no pipeline backlog in about 95 seconds. It also
 entered the rendered opening scenes. At the menu, the streamed texture
@@ -202,3 +211,18 @@ FPS across nine windows of its opening sequence, from 1.9 to 18.9 FPS.
 These intervals differ in scene content and startup pressure, so the
 comparison does not rank the upscalers by performance. Colour banding
 was visible in both, with the shader queue empty.
+
+A separate 720p DLSS run captured a frame directly from the boat sequence.
+The capture copies the 8-bit SDR back buffer and writes a lossless RGB PNG
+of every other pixel and row. Wide colour bands were visible in the sky and
+water in this capture, which places the artifact in the rendered output.
+The 13 log windows before the capture averaged 12.8 FPS (10.2–15.4 FPS),
+with zero dropped draws and no pipelines pending. The nearest GPU-memory
+sample before capture reported 4,184 MiB against a 3,367 MiB local budget,
+along with 870 MiB of shared GPU memory. The game drive's sampled average
+read latency peaked at 0.87 ms over the same interval.
+
+These observations identify GPU-memory pressure during the slow gameplay
+and leave the source of the colour bands unresolved. An intermediate-target
+capture can compare the lighting buffers, the upscaler output and the SDR
+back buffer to locate the first pass where the bands appear.
