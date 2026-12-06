@@ -226,3 +226,27 @@ These observations identify GPU-memory pressure during the slow gameplay
 and leave the source of the colour bands unresolved. An intermediate-target
 capture can compare the lighting buffers, the upscaler output and the SDR
 back buffer to locate the first pass where the bands appear.
+
+## 3072 MiB streaming-pool trial
+
+An isolated run with `-StreamBudgetMB 3072` loaded the same opening save
+with the same executable, Recovery settings, cache and eight-worker full
+prewarm. The game confirmed that its pool went from 3977 to 3072 MiB and
+scaled the category budgets proportionally. An indoor stretch reached
+16–18 FPS, with lower rates in the boat sequence.
+
+| Boat sequence, 65-second window | Stock pool | 3072 MiB pool |
+| --- | ---: | ---: |
+| Mean FPS across rendered log windows | 12.76 | 11.00 |
+| Range of reported FPS | 10.2–15.4 | 7.7–14.8 |
+| Rendered log windows | 13 | 11 |
+| Worst window's 95th-percentile frame time | 156 ms | 158 ms |
+| NVIDIA-reported mean VRAM in use | 3729 MiB | 3707 MiB |
+| DXGI local usage samples (3367 MiB budget in both) | 4184–4208 MiB | 4392–4400 MiB |
+| Lowest sampled available system RAM | 508 MiB | 517 MiB |
+
+The boat positions varied between windows. Neither sample had pending
+pipelines or dropped draws. The measured FPS and memory pressure give no
+reason to choose 3072 MiB as the default for this laptop. The sky and water
+still showed wide colour bands in the lossless capture. Recovery retains
+the stock Series S pool.
