@@ -1314,6 +1314,8 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
     let mut code = FFX_ERROR;
     let mut ran = false;
     let (title_depth, title_vectors) = (depth, vectors);
+    #[cfg(feature = "diagnostics")]
+    let (title_color, title_output) = (color, out);
     crate::list::with_state(title_list, |list, state| {
         ran = true;
         let found = (input(list, color), input(list, depth), input(list, vectors), output(list, out));
@@ -1410,6 +1412,14 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
             EVALUATED.fetch_add(1, Relaxed);
             RESETS.fetch_add(u64::from(reset), Relaxed);
             code = FFX_OK;
+            #[cfg(feature = "diagnostics")]
+            {
+                crate::capture::note_target(title_color);
+                crate::capture::note_target(title_output);
+                crate::capture::op(std::ptr::from_ref(list) as usize, || {
+                    format!("DLSS color {title_color:p} -> {title_output:p}")
+                });
+            }
             crate::sharpen::record(list, state, out, ctx.flags & FFX_HDR != 0);
             // The frame's depth, motion vectors and camera, for the frame
             // generated at its present.

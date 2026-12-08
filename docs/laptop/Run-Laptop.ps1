@@ -14,6 +14,7 @@ param(
     [ValidateSet('Optimized', 'OriginalSource', 'TextureTrial')]
     [string]$Build = 'Optimized',
     [string]$RuntimeRoot,
+    [string]$ShaderReplacementDirectory,
     [string]$GameExe = $env:LARP_GAME_EXE,
     [ValidateRange(0, 86400)][int]$DurationSeconds = 0,
     # Zero retains the title's Series S pool size. A too-small hard pool
@@ -38,7 +39,7 @@ if ($PSVersionTable.PSEdition -eq 'Desktop') {
     }
 }
 if ($StreamBudgetMB -gt 0 -and $StreamBudgetMB -lt 128) { throw 'StreamBudgetMB must be 0 (title default) or at least 128.' }
-if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $PSScriptRoot '..\..\..\larp-msi-ultralow' }
+if (!$RuntimeRoot) { $RuntimeRoot = Join-Path $PSScriptRoot '..\..\..\larp-msi-ultralow-20261206' }
 $RuntimeRoot = [IO.Path]::GetFullPath($RuntimeRoot)
 $binName = switch ($Build) {
     'OriginalSource' { 'bin-original-source' }
@@ -46,6 +47,14 @@ $binName = switch ($Build) {
     default { 'bin' }
 }
 $bin = Join-Path $RuntimeRoot $binName
+$shaderReplacement = Join-Path $bin 'shader-replace'
+if ($ShaderReplacementDirectory) {
+    $directory = Get-Item -LiteralPath $ShaderReplacementDirectory -ErrorAction SilentlyContinue
+    if ($directory -isnot [IO.DirectoryInfo]) {
+        throw 'ShaderReplacementDirectory must point to an existing directory.'
+    }
+    $shaderReplacement = $directory.FullName
+}
 if ($TextureHeapMiB -eq 32 -and $Build -eq 'OriginalSource') {
     throw 'The original source build supports only 64 MiB texture heaps.'
 }
@@ -111,7 +120,7 @@ try {
     $env:LARP_CACHE_DIR = $cache
     $env:LARP_DATA_DIR = $data
     $env:LARP_DLSS_PATH = Join-Path $bin 'dlss'
-    $env:LARP_SHADER_REPLACE = Join-Path $bin 'shader-replace'
+    $env:LARP_SHADER_REPLACE = $shaderReplacement
     $env:LARP_NO_MODS = '1'
     $env:LARP_MFG_UNLOCKER = '0'
     $env:LARP_HDR = '0'

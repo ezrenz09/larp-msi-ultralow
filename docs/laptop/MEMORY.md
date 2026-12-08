@@ -250,3 +250,53 @@ pipelines or dropped draws. The measured FPS and memory pressure give no
 reason to choose 3072 MiB as the default for this laptop. The sky and water
 still showed wide colour bands in the lossless capture. Recovery retains
 the stock Series S pool.
+
+## Colour-pass trace
+
+Build with `cargo build --locked --offline --profile diag -p larp --features diagnostics`.
+Set `LARP_CAPTURE` to a fresh local capture folder and
+`LARP_CAPTURE_TARGET_SIZES=432x240,1280x720` for the Recovery render sizes.
+Create an empty `now` file in the folder after gameplay starts. The operation
+log labels the scene-colour input and output of DLSS so the corresponding
+target PNGs can be compared with the final present. This mode reads back
+targets and pauses rendering during the capture. Use the release build for
+performance measurements.
+
+The trace reproduced visible bands in both the indoor cutscene and the boat
+sequence. The DLSS output uses a 16-bit floating-point colour target. The
+first captured target with distinct bands is the intermediate RGB10A2 target
+written by the full-screen pixel shader `7c649c422f6208e4`. The SDR back
+buffer preserves the bands. In a flat patch of the indoor wall, 0 of
+30,740 vertically adjacent pixel pairs changed by at least eight 8-bit code
+values in any channel in the DLSS diagnostic PNG. The RGB10A2 PNG had 1,507
+such jumps, and the presented SDR PNG had 1,503. This comparison measures
+the captured image gradient, not the intrinsic precision of either format.
+
+A comparison used the same diagnostic executable, settings, save starting
+point and cache. It omitted only `7c649c422f6208e4.pixel.dxil` from the
+replacement catalogue, in both the base and wide descriptor-heap layouts.
+Larp ran its normal translation for that pixel shader. The broad bands in
+the indoor and boat captures disappeared, with smooth gradients visible in
+the RGB10A2 and final SDR images. This implicates the replacement path on
+the tested configuration. In two 60-second boat windows of the diagnostic
+build, the replacement averaged 11.50 FPS and the translation 11.07 FPS
+across 11 reports each. The boat positions differed, and these timings
+establish no release-build performance gain.
+
+To reproduce the workaround, create a separate copy of your build's
+`shader-replace` folder, preserving its subdirectories and omitting
+`7c649c422f6208e4.pixel.dxil` both at the root and inside `heap-2097152`.
+Pass the copied folder to `Run-Laptop.ps1 -ShaderReplacementDirectory`.
+Omit the parameter to use the original replacement catalogue again. Each
+catalogue can use the existing cache because the pipeline cache keys include
+the shader bytecode. Recreate the alternate catalogue when updating builds.
+
+The optional staged-and-compared copy path reported zero live card buffers
+and zero bytes of comparison history late in the first traced gameplay
+session. The aggregate title-memory copies counter also includes GPU-owned
+buffers allocated by the renderer. That aggregate is not a measurement of
+discardable duplicate data. At the same time, one sample showed 4,443 MiB of
+local allocation against a 3,367 MiB DXGI budget, including 841 MiB free
+within still-allocated layer heaps (424 MiB in streamed texture heaps).
+Whole empty heaps can be released. Free ranges in partially used heaps are
+available to the allocator and cannot be counted as recovered VRAM.

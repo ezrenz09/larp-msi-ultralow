@@ -5,6 +5,8 @@
 //! with diagnostics only: for the frames `LARP_CAPTURE_FRAMES` lists with
 //! `LARP_DUMP_TARGETS` set, and for a frame asked for on demand
 //! ([`key`], F7; or a file named `now` in the folder).
+//! `LARP_CAPTURE_TARGET_SIZES=432x240,1280x720` restricts texture dumps to
+//! the given widths and heights while leaving the operation log intact.
 
 use std::path::PathBuf;
 
@@ -475,6 +477,25 @@ pub(crate) fn note_target(resource: crate::object::This) {
     if !targets.iter().any(|&(r, _)| r == resource as usize)
         && let Some(copy) = crate::resource::host_copy(resource)
     {
+        static SIZES: std::sync::OnceLock<Option<Vec<(u64, u32)>>> = std::sync::OnceLock::new();
+        let sizes = SIZES.get_or_init(|| {
+            let value = std::env::var("LARP_CAPTURE_TARGET_SIZES").ok()?;
+            let sizes: Vec<_> = value.split(',').filter_map(|size| {
+                let (width, height) = size.trim().split_once('x')?;
+                Some((width.parse().ok()?, height.parse().ok()?))
+            }).collect();
+            if sizes.is_empty() {
+                tracing::warn!("capture: no valid LARP_CAPTURE_TARGET_SIZES entries; texture dumps disabled");
+            }
+            Some(sizes)
+        });
+        if let Some(sizes) = sizes {
+            // SAFETY: the host copy owns a live D3D12 resource.
+            let desc = unsafe { copy.texture.GetDesc() };
+            if !sizes.contains(&(desc.Width, desc.Height)) {
+                return;
+            }
+        }
         targets.push((resource as usize, copy));
     }
 }
