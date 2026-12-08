@@ -300,3 +300,47 @@ local allocation against a 3,367 MiB DXGI budget, including 841 MiB free
 within still-allocated layer heaps (424 MiB in streamed texture heaps).
 Whole empty heaps can be released. Free ranges in partially used heaps are
 available to the allocator and cannot be counted as recovered VRAM.
+
+## Indexed buffer-view bookkeeping
+
+The renderer maintains indices from the title's descriptor slots to host
+buffers and byte ranges. The previous pass removed and reinserted each
+revisited mapping even when the same buffer and range resolved again.
+The new pass retains a mapping only when the buffer identity, mapped byte
+range, watched range and descriptor-table entry all match. It still mirrors
+the descriptor and asks for the normal buffer refreshes. Changed and removed
+mappings update all three indices. `LARP_OPT_PICK_REUSE=0` selects the
+original bookkeeping path for comparisons and rollback.
+
+On the i5-12450H, an isolated run of the renderer's index code and hasher
+with 60,000 entries and 4,000 updates took 5.68 ms without reuse and 0.97 ms
+with reuse when 90% of mappings were identical. At 50% they took 5.00 and
+2.77 ms. The standalone regression test and a replay of resource swaps,
+range changes and removals verified equivalent index contents. The benchmark
+used synthetic mappings and measured index maintenance alone.
+
+Two 65-second boat windows used the same release executable, initial save,
+graphics settings, corrected colour shader and pipeline cache. Both used
+eight workers and on-demand pipeline creation after a full warm-up stalled.
+Windows reporting pending pipelines, dropped draws or fewer than 1,000
+draws per frame were excluded. The game continued rendering on both paths.
+
+| Release boat sample | Reuse off | Reuse on |
+| --- | ---: | ---: |
+| Average FPS across report windows | 9.15 | 12.44 |
+| Range of reported FPS | 1.5–15.7 | 8.9–14.7 |
+| Qualifying report windows | 11 | 12 |
+| Mean draws per frame | 3,842 | 4,018 |
+| Host preparation per frame | 13.83 ms | 15.22 ms |
+| Longest reported interval between presents | 5,293 ms | 812 ms |
+| DXGI local GPU memory samples (budget 3,367 MiB) | 4,341–4,353 MiB | 4,045–4,061 MiB |
+
+The captures showed different boat positions, and the second run reused
+any pipelines created by the first. Pending counts are sampled at the end
+of a report, so a first-use stall can still be inside a qualifying window.
+The two windows also had different GPU memory pressure, so the gameplay
+difference cannot be assigned to the indexed-view change.
+The release logs report aggregate preparation time. Per-pass counts are
+available in a diagnostics build, and the isolated microbenchmark measures
+only the added reuse path's effect on the indices. Neither run sustained
+20 FPS.

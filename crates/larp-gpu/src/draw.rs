@@ -1586,8 +1586,8 @@ pub(crate) fn input_report(frames: f64) {
 /// index ([`State::heap_buffers`]), and the microseconds they took.
 pub(crate) static HEAP_BUFFER_PASSES: AtomicU64 = AtomicU64::new(0);
 pub(crate) static HEAP_BUFFER_MICROS: AtomicU64 = AtomicU64::new(0);
-/// Buffer views the pass looked at, and the host copies it refreshed.
-pub(crate) static HEAP_PASS_VIEWS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// Views looked at, host copies refreshed, and unchanged mappings reused.
+pub(crate) static HEAP_PASS_VIEWS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 /// Of the views looked at, by what named them: the slot was written; a
 /// release ended its view; the host copies of its memory changed; a pass
 /// over every slot (a heap's first, or after more releases or changes than
@@ -1617,6 +1617,23 @@ struct Picked {
     watch: (u64, u64),
     /// The view table's entry the slot's record names, if it names one.
     entry: Option<u32>,
+}
+
+impl Picked {
+    /// The indices below depend on the resource identity and range, the
+    /// watched range, and the view-table entry. Descriptor contents are
+    /// still updated by the host mirror before this comparison.
+    fn same_mapping(&self, next: &Self) -> bool {
+        self.watch == next.watch
+            && self.entry == next.entry
+            && match (&self.copy, &next.copy) {
+                (Some((old, from, to)), Some((new, next_from, next_to))) => {
+                    std::sync::Arc::ptr_eq(old, new) && (from, to) == (next_from, next_to)
+                }
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 /// The pass's slots of one host heap, with what names the ones to look at
@@ -1657,6 +1674,19 @@ struct Span {
 }
 
 impl Picks {
+    fn update(&mut self, slot: u32, next: Option<Picked>, reuse: bool) -> bool {
+        if reuse
+            && self.slots.get(&slot).zip(next.as_ref()).is_some_and(|(old, new)| old.same_mapping(new))
+        {
+            return true;
+        }
+        let _ = self.take(slot);
+        if let Some(next) = next {
+            self.put(slot, next);
+        }
+        false
+    }
+
     fn take(&mut self, slot: u32) -> Option<Picked> {
         let was = self.slots.remove(&slot)?;
         if let Some(entry) = was.entry {
@@ -1722,6 +1752,28 @@ impl Picks {
             _ => None,
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn unchanged_indexed_view_keeps_its_indices_and_changed_view_replaces_them() {
+    let mut picks = Picks::default();
+    let binding = |watch, entry| Some(Picked { copy: None, watch, entry: Some(entry) });
+    let first = (64, 128);
+    let next = (96, 192);
+
+    assert!(!picks.update(9, binding(first, 1), true));
+    assert!(picks.update(9, binding(first, 1), true));
+    assert_eq!(picks.by_entry.iter().copied().collect::<Vec<_>>(), [(1, 9)]);
+    assert!(picks.by_watch[&first].contains(&9));
+
+    assert!(!picks.update(9, binding(next, 2), true));
+    assert_eq!(picks.by_entry.iter().copied().collect::<Vec<_>>(), [(2, 9)]);
+    assert!(!picks.by_watch.contains_key(&first));
+    assert!(picks.by_watch[&next].contains(&9));
+
+    assert!(!picks.update(9, None, true));
+    assert!(picks.slots.is_empty() && picks.by_entry.is_empty() && picks.by_watch.is_empty());
 }
 
 /// `ranges` in order, those that meet joined.
@@ -3569,8 +3621,9 @@ impl State {
         // it is named below.
         static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let mut alive = !GONE.load(Ordering::Relaxed) && crate::descriptor::host::device_removed().is_none();
+        let reuse_picks = crate::perf_flags::opt_pick_reuse();
+        let mut reused_picks = 0u64;
         for (n, &index) in slots.iter().enumerate() {
-            let _before = picks.take(index);
             // For a slot of the sweep's share: whether the title wrote it
             // since the pass began, and the counts now. Taken before the
             // look, which may make a copy itself.
@@ -3613,8 +3666,8 @@ impl State {
             };
             #[cfg(feature = "diagnostics")]
             if let Some((written, seq_then, ended_then)) = swept
-                && let before = &_before
-                && let Some(what) = Picks::unheard(before.as_ref(), view.is_some(), now.as_ref())
+                && let before = picks.slots.get(&index)
+                && let Some(what) = Picks::unheard(before, view.is_some(), now.as_ref())
                 && !written
             {
                 // Named since the pass began, for the next pass: by a
@@ -3653,9 +3706,7 @@ impl State {
                     }
                 }
             }
-            if let Some(now) = now {
-                picks.put(index, now);
-            }
+            reused_picks += u64::from(picks.update(index, now, reuse_picks));
         }
         // Per host copy, the span its picked views cover ([`Picks`]' own).
         let views = picks.views;
@@ -3694,6 +3745,7 @@ impl State {
         }
         HEAP_PASS_VIEWS[0].fetch_add(slots.len() as u64, Ordering::Relaxed);
         HEAP_PASS_VIEWS[1].fetch_add(spans.len() as u64, Ordering::Relaxed);
+        HEAP_PASS_VIEWS[2].fetch_add(reused_picks, Ordering::Relaxed);
         HEAP_BUFFER_PASSES.fetch_add(1, Ordering::Relaxed);
         HEAP_BUFFER_MICROS.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         static LOGGED: AtomicU64 = AtomicU64::new(0);
